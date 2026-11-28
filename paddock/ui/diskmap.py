@@ -18,15 +18,58 @@ COLORS = {
 OTHER = (0.47, 0.46, 0.48)
 
 
+WHITE = (1.0, 1.0, 1.0)
+INK = (0.08, 0.09, 0.10)
+
+
 def color_for(fs):
     return COLORS.get(fs, OTHER)
+
+
+def _rgb(color):
+    h = color.lstrip('#')
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def _over(color, bg, alpha):
+    """color laid over bg at alpha, as a solid color."""
+    return tuple(c * alpha + b * (1 - alpha) for c, b in zip(color, bg))
+
+
+def _luminance(color):
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in color]
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+
+def _contrast(a, b):
+    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def text_on(bg):
+    """White or near-black, whichever reads better on bg."""
+    return WHITE if _contrast(WHITE, bg) >= _contrast(INK, bg) else INK
+
+
+def readable(fill):
+    """(fill, text color), with mid-tone fills nudged darker or lighter until the text
+    reaches a 4.5:1 contrast on every theme."""
+    ink = text_on(fill)
+    toward = (0.0, 0.0, 0.0) if ink == WHITE else (1.0, 1.0, 1.0)
+    for _ in range(20):
+        if _contrast(ink, fill) >= 4.5:
+            break
+        fill = _over(toward, fill, 0.05)
+    return fill, ink
 
 
 class DiskMap(Gtk.DrawingArea):
     __gsignals__ = {'picked': (GObject.SignalFlags.RUN_FIRST, None, (str, int))}
 
-    def __init__(self):
+    def __init__(self, palette=None):
+        """palette: a function that returns the current theme colors ('#rrggbb' strings by name)."""
         super().__init__()
+        self.palette = palette
         self.set_content_height(96)
         self.set_hexpand(True)
         self.set_draw_func(self._draw)
@@ -80,9 +123,18 @@ class DiskMap(Gtk.DrawingArea):
             x += w + gap
         return segs
 
-    def _draw(self, area, cr, width, height):
+    def _colors(self):
+        """(background, text, selection ring) for the current theme."""
+        pal = self.palette() if self.palette else None
+        if pal:
+            return _rgb(pal['window_bg']), _rgb(pal['window_fg']), _rgb(pal['accent'])
         dark = Adw.StyleManager.get_default().get_dark()
-        fg = (1, 1, 1) if dark else (0.1, 0.1, 0.12)
+        if dark:
+            return (0.14, 0.14, 0.15), (1, 1, 1), (0.21, 0.52, 0.89)
+        return (0.96, 0.96, 0.96), (0.1, 0.1, 0.12), (0.21, 0.52, 0.89)
+
+    def _draw(self, area, cr, width, height):
+        bg, fg, ring = self._colors()
         self.segs = self._segments(width)
         if not self.disk:
             return
@@ -105,33 +157,43 @@ class DiskMap(Gtk.DrawingArea):
                 cr.set_dash([])
                 self._labels(cr, x, top, w, h, 'Unallocated', human(size), fg, 0.75)
             else:
-                r, g, b = color_for(p.fs)
-                cr.set_source_rgba(r, g, b, 0.38)
-                cr.fill_preserve()
-                cr.save()
-                cr.clip_preserve()
+                color = color_for(p.fs)
+                # Solid colors worked out against the theme's background, so the text on top
+                # can be picked for each part: the used part, and the free space inside it.
                 if p.used is not None and p.size:
-                    frac = min(1.0, p.used / p.size)
-                    cr.rectangle(x, top, w * frac, h)
-                    cr.set_source_rgba(r, g, b, 0.95)
-                    cr.fill()
+                    split = x + w * min(1.0, p.used / p.size)
+                    parts = [(x, split, *readable(_over(color, bg, 0.95))),
+                             (split, x + w, *readable(_over(color, bg, 0.38)))]
                 else:
-                    cr.rectangle(x, top, w, h)
-                    cr.set_source_rgba(r, g, b, 0.55)
+                    parts = [(x, x + w, *readable(_over(color, bg, 0.55)))]
+                cr.save()
+                cr.clip()
+                for x0, x1, fill, _ink in parts:
+                    cr.rectangle(x0, top, x1 - x0, h)
+                    cr.set_source_rgb(*fill)
                     cr.fill()
                 cr.restore()
                 title = p.title() if not p.new else 'New'
                 sub = f'{fsinfo.FILESYSTEMS.get(p.fs, {}).get("title", p.fs or "Unformatted")} · {human(p.size)}'
-                self._labels(cr, x, top, w, h, p.label or title, sub, (1, 1, 1), 1.0, shadow=True)
+                for x0, x1, _fill, ink in parts:
+                    if x1 - x0 < 0.5:
+                        continue
+                    cr.save()
+                    cr.rectangle(x0, top, x1 - x0, h)
+                    cr.clip()
+                    self._labels(cr, x, top, w, h, p.label or title, sub, ink, 1.0, shadow=ink == WHITE)
+                    cr.restore()
                 if p.new or p.changed:
-                    cr.arc(x + w - 10, top + 10, 4, 0, 2 * math.pi)
-                    cr.set_source_rgba(1, 1, 1, 0.95)
+                    dot_x = x + w - 10
+                    ink = next((k for x0, x1, _f, k in parts if x0 <= dot_x <= x1), parts[-1][3])
+                    cr.arc(dot_x, top + 10, 4, 0, 2 * math.pi)
+                    cr.set_source_rgba(*ink, 0.95)
                     cr.fill()
             if sel or hov:
                 self._round(cr, x, top, w, h, 9)
                 cr.set_line_width(2.5 if sel else 1.5)
                 if sel:
-                    cr.set_source_rgba(0.21, 0.52, 0.89, 1)
+                    cr.set_source_rgba(*ring, 1)
                 else:
                     cr.set_source_rgba(*fg, 0.35)
                 cr.stroke()

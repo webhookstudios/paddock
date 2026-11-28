@@ -73,8 +73,14 @@ class PaddockWindow(Adw.ApplicationWindow):
         sect = Gio.Menu()
         sect.append('About Paddock', 'win.about')
         menu.append_section(None, sect)
-        header.pack_end(Gtk.MenuButton(icon_name='open-menu-symbolic', menu_model=menu, primary=True))
+        self.menu_btn = Gtk.MenuButton(icon_name='open-menu-symbolic', menu_model=menu, primary=True,
+                                       tooltip_text='Main menu')
+        header.pack_end(self.menu_btn)
         view.add_top_bar(header)
+        theme = getattr(self.get_application(), 'theme', None)
+        if theme:
+            from ..sedge import picker
+            picker.add_to_menu(self.menu_btn, theme.store)
 
         split = Adw.OverlaySplitView(sidebar_width_fraction=0.25, min_sidebar_width=250, max_sidebar_width=330)
         # sidebar
@@ -96,8 +102,11 @@ class PaddockWindow(Adw.ApplicationWindow):
         head.append(self.disk_sub)
         content.append(head)
 
-        self.map = DiskMap()
+        self.map = DiskMap(theme.palette if theme else None)
         self.map.connect('picked', lambda _m, kind, start: self.select(kind, start))
+        if theme:
+            theme.store.connect('changed', lambda *_: self.map.queue_draw())
+            Adw.StyleManager.get_default().connect('notify::dark', lambda *_: self.map.queue_draw())
         content.append(self.map)
 
         self.legend = Gtk.Box(spacing=14)

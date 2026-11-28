@@ -14,6 +14,8 @@ class PaddockApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_OPEN)
         self.win = None
+        self.theme_store = None
+        self.theme = None
 
     def _window(self):
         if not self.win:
@@ -23,7 +25,11 @@ class PaddockApp(Adw.Application):
     def do_startup(self):
         Adw.Application.do_startup(self)
         from . import sedge
+        from .sedge import picker
         sedge.apply()
+        # The theme, light or dark, and accent color, picked at the top of the main menu.
+        self.theme_store = picker.FileStore(APP_ID)
+        self.theme = picker.ThemeManager(self.theme_store)
 
     def do_activate(self):
         self._window().present()
