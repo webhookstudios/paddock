@@ -29,17 +29,43 @@ from . import themes  # noqa: E402
 
 
 class FileStore(GObject.Object):
-    """The theme choice in a small JSON file in the user's config folder."""
+    """The theme choice in a small JSON file in the user's config folder.
+
+    The file is watched, so every running copy of the app (some apps run one per window)
+    follows a change made in another."""
     __gsignals__ = {'changed': (GObject.SignalFlags.RUN_FIRST, None, (str,))}
 
     def __init__(self, app_id):
         super().__init__()
         self.path = os.path.join(GLib.get_user_config_dir(), app_id, 'theme.json')
+        self.state = self._read()
+        self._pending = 0
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)  # a missing folder can't be watched
+            self._monitor = Gio.File.new_for_path(self.path).monitor_file(Gio.FileMonitorFlags.WATCH_MOVES, None)
+            self._monitor.connect('changed', self._file_changed)
+        except (GLib.Error, OSError):
+            self._monitor = None  # No free file watchers: changes from other copies show after a restart.
+
+    def _read(self):
         try:
             with open(self.path) as f:
-                self.state = themes.clean(json.load(f))
+                return themes.clean(json.load(f))
         except (OSError, ValueError):
-            self.state = dict(themes.DEFAULTS)
+            return dict(themes.DEFAULTS)
+
+    def _file_changed(self, *_args):
+        if not self._pending:  # one reload for a burst of events
+            self._pending = GLib.timeout_add(150, self._reload)
+
+    def _reload(self):
+        self._pending = 0
+        new = self._read()
+        changed = [k for k in themes.DEFAULTS if new[k] != self.state[k]]
+        self.state = new
+        for key in changed:
+            self.emit('changed', key)
+        return False
 
     def get(self, key):
         return self.state[key]
