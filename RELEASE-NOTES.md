@@ -1,12 +1,11 @@
-# Paddock 1.2.0
+# Paddock 1.2.1
 
-Paddock now has a theme picker. Everything else works as before.
+A new look for the icon. Everything else works exactly as before.
 
-- The main menu starts with a theme picker: twelve color themes, light, dark or system for the Sedge theme, and ten accent colors.
-- The disk map draws in the theme's colors, and its partition labels stay easy to read on every theme.
+- The app icon has a warm gold touch, matching the newer apps in the family.
 
 Install:
 
 ```bash
-sudo apt install ./paddock_1.2.0_all.deb
+sudo apt install ./paddock_1.2.1_all.deb
 ```
