@@ -125,5 +125,8 @@ dialog headerbar, messagedialog headerbar {{ background: {pal['headerbar_bg']}; 
 dialog entry, dialog spinbutton {{ background-color: {pal['view_bg']}; color: {fg}; border-color: {line}; }}
 dialog button.suggested-action, dialog button.default {{
   background-image: none; background-color: {pal['accent_bg']}; color: {pal['accent_fg']}; border-color: {pal['accent']}; }}
+dialog button.suggested-action:hover, dialog button.default:hover {{
+  background-image: none; background-color: {mix(pal['accent_bg'], '#000000', 0.12)}; }}
+dialog entry:focus, dialog spinbutton:focus, dialog button:focus, popover button:focus, popover entry:focus {{ border-color: {pal['accent_bg']}; }}
 dialog *:selected, dialog selection {{ background-color: {pal['accent_bg']}; color: {pal['accent_fg']}; }}
 '''

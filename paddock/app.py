@@ -28,7 +28,7 @@ class PaddockApp(Adw.Application):
         from .sedge import picker
         sedge.apply()
         # The theme, light or dark, and accent color, picked at the top of the main menu.
-        self.theme_store = picker.FileStore(APP_ID)
+        self.theme_store = picker.SharedStore(APP_ID, 'Paddock', picker.FileStore(APP_ID))
         self.theme = picker.ThemeManager(self.theme_store)
 
     def do_activate(self):
